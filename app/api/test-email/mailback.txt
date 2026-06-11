@@ -1,0 +1,15 @@
+import { sendEmail } from "@/lib/mailer";
+
+export async function GET() {
+
+  const result = await sendEmail(
+    "ankurvadher@banlab.com", // ✅ your email
+    "✅ Test Email from Task System",
+    `<h2>Hello Ankur ✅</h2>
+     <p>This is test email from system.</p>`
+  );
+
+  return Response.json({
+    success: result
+  });
+}

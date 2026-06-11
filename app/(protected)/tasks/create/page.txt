@@ -1,0 +1,296 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+
+export default function CreateTask() {
+  const [subject, setSubject] = useState("");
+  const [description, setDescription] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [priority, setPriority] = useState("Medium");
+  const [users, setUsers] = useState<any[]>([]);
+  const [assignees, setAssignees] = useState<number[]>([]);
+  const [open, setOpen] = useState(false);
+  const [isGroupTask, setIsGroupTask] = useState("N");
+
+  const dropdownRef = useRef<any>(null);
+
+  useEffect(() => {
+    loadUsers();
+
+    // ✅ close dropdown on outside click
+    function handleClick(e: any) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  async function loadUsers() {
+    const res = await fetch("/api/user");
+    const data = await res.json();
+	console.log("User:", data);
+    //setUsers(data);
+	const sorted = data.sort((a: any, b: any) =>
+		a.UserName.localeCompare(b.UserName)
+	);
+	setUsers(sorted);
+  }
+
+  function toggleUser(id: number) {
+    if (assignees.includes(id)) {
+      setAssignees(assignees.filter((x) => x !== id));
+    } else {
+      setAssignees([...assignees, id]);
+    }
+  }
+
+  async function handleSubmit() {
+    if (assignees.length === 0) {
+      alert("Select at least one user");
+      return;
+    }
+
+    await fetch("/api/task/create", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        initiatorId: 1,
+        subject,
+        description,
+        dueDate,
+        priority,
+        assignees,
+        isGroupTask
+      })
+    });
+
+    alert("✅ Task Created");
+  }
+
+  return (
+    <div className="container">
+      <div className="card">
+
+        <h2>✨ Create Task</h2>
+
+        {/* SUBJECT */}
+        <input
+          placeholder="Subject..."
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+        />
+
+        {/* DESCRIPTION */}
+        <textarea
+          placeholder="Description..."
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+
+        {/* ✅ ASSIGN USERS (CUSTOM DROPDOWN) */}
+        <div className="section" ref={dropdownRef}>
+          <label>👥 Assign Users</label>
+
+          {/* DROPDOWN HEADER */}
+          
+<div
+  className="dropdown"
+  onClick={() => setOpen(!open)}
+>
+  {assignees.length === 0
+    ? "Select users..."
+    : users
+        .filter((u: any) => assignees.includes(u.UserId))
+        .slice(0, 2)
+        .map((u: any) => u.UserName)
+        .join(", ") +
+      (assignees.length > 2
+        ? ` +${assignees.length - 2} more`
+        : "")
+  }
+</div>
+
+
+
+          {/* DROPDOWN LIST */}
+         
+{open && (
+  <div className="dropdown-list">
+    {users.map((u) => (
+      <div key={u.UserId} className="user-item">
+
+        <input
+          type="checkbox"
+          checked={assignees.includes(u.UserId)}
+          onChange={() => toggleUser(u.UserId)}
+        />
+
+        <span className="username">{u.UserName}</span>
+
+      </div>
+    ))}
+  </div>
+)}
+
+
+
+
+        {/* DUE DATE */}
+        <div className="section">
+          <label>📅 Due Date</label>
+          <input
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+          />
+        </div>
+
+        {/* PRIORITY */}
+        <div className="section">
+          <label>⚡ Priority</label>
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+          >
+            <option>Low</option>
+            <option>Medium</option>
+            <option>High</option>
+            <option>Critical</option>
+          </select>
+        </div>
+
+        {/* GROUP TASK */}
+        <div className="section">
+          <label>
+            <input
+              type="checkbox"
+              onChange={(e) =>
+                setIsGroupTask(e.target.checked ? "Y" : "N")
+              }
+            />
+            Group Task
+          </label>
+        </div>
+
+        {/* CREATE BUTTON */}
+        <button onClick={handleSubmit}>
+          🚀 Create Task
+        </button>
+
+      </div>
+
+      {/* ✅ STYLES */}
+      <style jsx>{`
+        .container {
+          height: 100vh;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          background: linear-gradient(135deg, #0f2027, #2c5364);
+        }
+
+        .card {
+          width: 420px;
+          padding: 30px;
+          border-radius: 20px;
+          background: rgba(255,255,255,0.1);
+          backdrop-filter: blur(15px);
+          color: white;
+        }
+
+        input, textarea, select {
+          width: 100%;
+          padding: 10px;
+          margin-bottom: 12px;
+          border-radius: 10px;
+          border: none;
+          background: rgba(255,255,255,0.2);
+          color: white;
+        }
+
+        textarea {
+          height: 80px;
+        }
+
+        .section {
+          margin-bottom: 15px;
+        }
+
+        .dropdown {
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.2);
+  cursor: pointer;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+       
+.dropdown-list {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 8px;
+  background: white;
+  border-radius: 10px;
+  padding: 8px;
+  color: black;
+}
+
+
+.user-row {
+  display: flex;             // ✅ THIS IS THE KEY
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.user-row:hover {
+  background: #f2f2f2;
+}
+
+.user-row input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+
+        .item {
+          display: flex;
+		  align-items: center;
+          gap: 10px;
+		  padding: 6px 8px;
+          margin-bottom: 5px;
+		  transition: 0.2s;
+          cursor: pointer;
+        }
+		.user-item:hover{
+		  background: #f0f0f0;
+		}
+		
+		.user-item input {
+		  width: 16px;
+		  height: 16px;
+		  cursor: pointer;
+		}
+
+        button {
+          width: 100%;
+          padding: 12px;
+          border-radius: 10px;
+          border: none;
+          background: linear-gradient(135deg, #6dd5ed, #2193b0);
+          color: white;
+          font-weight: bold;
+          cursor: pointer;
+        }
+      `}</style>
+    </div>
+  );
+}

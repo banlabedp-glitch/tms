@@ -1,0 +1,342 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+
+export default function CreateTask() {
+  const [subject, setSubject] = useState("");
+  const [description, setDescription] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [priority, setPriority] = useState("Medium");
+
+  const [users, setUsers] = useState<any[]>([]);
+  const [assignees, setAssignees] = useState<number[]>([]);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [open, setOpen] = useState(false);
+  const [isGroupTask, setIsGroupTask] = useState("N");
+
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    loadUsers();
+
+    function handleClick(e: any) {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target)
+      ) {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleClick);
+
+    return () =>
+      document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  async function loadUsers() {
+    const res = await fetch("/api/user");
+    const data = await res.json();
+
+    const sorted = data.sort((a: any, b: any) =>
+      a.UserName.localeCompare(b.UserName)
+    );
+
+    setUsers(sorted);
+  }
+
+  function toggleUser(id: number) {
+    if (assignees.includes(id)) {
+      setAssignees(assignees.filter((x) => x !== id));
+    } else {
+      setAssignees([...assignees, id]);
+    }
+  }
+
+  function getSelectedNames() {
+    if (assignees.length === 0) return "Select users...";
+
+    const selected = users.filter((u) =>
+      assignees.includes(u.UserId)
+    );
+
+    const names = selected.map((u) => u.UserName);
+
+    if (names.length <= 2) return names.join(", ");
+
+    return `${names.slice(0, 2).join(", ")} +${
+      names.length - 2
+    } more`;
+  }
+
+ async function handleSubmit() {
+  const stored = localStorage.getItem("user");
+
+  if (!stored) {
+    alert("User not logged in");
+    return;
+  }
+
+  const user = JSON.parse(stored);
+
+  console.log("USER OBJECT:", user);   // ✅ DEBUG
+
+  const formData = new FormData();
+
+formData.append("initiatorId", user.userId);
+formData.append("subject", subject);
+formData.append("description", description);
+formData.append("dueDate", dueDate);
+formData.append("priority", priority);
+formData.append("assignees", JSON.stringify(assignees));
+formData.append("isGroupTask", isGroupTask);
+
+// ✅ ADD FILE HERE
+if (selectedFile) {
+  formData.append("file", selectedFile);
+}
+
+const res = await fetch("/api/task/create", {
+  method: "POST",
+  body: formData
+});
+
+const data = await res.json();
+
+console.log("API RESPONSE:", data);
+
+if (data.success) {
+  alert("✅ Task Created");
+  window.location.href = `/tasks/${data.taskCode}`;
+  console.log("API RESPONSE:", data);
+
+  // ✅ CLEAR FORM
+  setSubject("");
+  setDescription("");
+  setDueDate("");
+  setPriority("Medium");
+  setAssignees([]);
+  setIsGroupTask("N");
+
+  // ✅ CLOSE DROPDOWN
+  setOpen(false);
+
+} else {
+  alert("❌ Error creating task");
+}
+
+ }
+  
+
+  return (
+    <div className="card">
+
+      <h2>✨ Create Task</h2>
+
+      {/* SUBJECT */}
+      <input
+        placeholder="Subject..."
+        value={subject}
+        onChange={(e) =>
+          setSubject(e.target.value)
+        }
+      />
+
+      {/* DESCRIPTION */}
+      <textarea
+        placeholder="Description..."
+        value={description}
+        onChange={(e) =>
+          setDescription(e.target.value)
+        }
+      />
+
+      {/* ASSIGN USERS */}
+      <h3>👥 Assign Users</h3>
+
+      <div ref={dropdownRef}>
+        {/* HEADER */}
+        <div
+          className="dropdown"
+          onClick={() => setOpen(!open)}
+        >
+          {getSelectedNames()}
+        </div>
+
+        {/* LIST */}
+        {open && (
+          <div className="dropdown-list">
+            {users.map((u) => (
+              <div
+                key={u.UserId}
+                className="user-item"
+                onClick={() => toggleUser(u.UserId)        }
+              >
+                <input
+                  type="checkbox"
+                  checked={assignees.includes(u.UserId)}
+                  onChange={() =>toggleUser(u.UserId)}
+                />
+                <span className="username">{u.UserName}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* DUE DATE */}
+      <h3>📅 Due Date</h3>
+      <input
+        type="date"
+        value={dueDate}
+        onChange={(e) =>
+          setDueDate(e.target.value)
+        }
+      />
+
+      {/* PRIORITY */}
+      <h3>⚡ Priority</h3>
+      <select
+        value={priority}
+        onChange={(e) =>
+          setPriority(e.target.value)
+        }
+      >
+        <option>Low</option>
+        <option>Medium</option>
+        <option>High</option>
+        <option>Critical</option>
+      </select>
+
+{/* ✅ ATTACHMENT */}
+<div className="formGroup">
+  <label>📎 Attach File</label>
+
+  <input
+    type="file"
+    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+  />
+</div>
+
+      {/* GROUP TASK */}
+      <div className="group">
+        <input
+          type="checkbox"
+          onChange={(e) =>
+            setIsGroupTask(
+              e.target.checked ? "Y" : "N"
+            )
+          }
+        />
+        <span>Group Task</span>
+      </div>
+
+      {/* SUBMIT */}
+      <button onClick={handleSubmit}>
+        🚀 Create Task
+      </button>
+
+      {/* STYLES */}
+      <style jsx>{`
+        .card {
+          width: 400px;
+          height: 600px;
+          margin: auto;
+          padding: 25px;
+          border-radius: 15px;
+          background: LightBlue;
+          color: white;
+        }
+
+        input, textarea, select {
+          width: 100%;
+          padding: 10px;
+          margin-bottom: 10px;
+          border-radius: 8px;
+          border: none;
+        }
+
+        textarea {
+          height: 80px;
+        }
+
+        .dropdown {
+          padding: 10px;
+          background: #5d6d7e;
+          border-radius: 10px;
+          cursor: pointer;
+        }
+
+        
+.dropdown-list {
+  max-height: 200px;
+  overflow-y: auto;
+  margin-top: 8px;
+  background: white;
+  border-radius: 10px;
+  color: black;
+  padding: 6px 0;
+}
+
+
+        
+.user-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;          /* keep close ✅ */
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+
+/* ✅ REMOVE STRETCH */
+
+.user-item input {
+	margin: 0;
+	transform: translateY(1px)
+	width: 14px;
+	height: 14px;
+  flex: 0;             /* small checkbox */
+}
+
+.username {
+  flex: 0;  
+display: flex;
+align-items: center;
+white-space: nowrap;
+text-overflow: ellipsis;
+
+}
+
+
+/* ✅ SEPARATOR */
+.user-item:not(:last-child) {
+  border-bottom: 1px solid #eee;
+}
+
+
+        .user-item:hover {
+          background: #eef5ff;
+        }
+
+        .group {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin: 10px 0;
+        }
+
+        button {
+          width: 100%;
+          padding: 12px;
+          background: #3498db;
+          border: none;
+          border-radius: 10px;
+          color: white;
+          cursor: pointer;
+        }
+      `}</style>
+    </div>
+  );
+ }

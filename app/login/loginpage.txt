@@ -1,0 +1,73 @@
+"use client";
+
+import { useState } from "react";
+
+export default function Login() {
+  const [loginName, setloginName] = useState("");
+  const [password, setPassword] = useState("");
+  
+  // ✅ HANDLE LOGIN
+
+	async function handleLogin() {
+	  const res = await fetch("/api/auth/login", {
+		method: "POST",
+		headers: {
+		  "Content-Type": "application/json"
+		},
+		body: JSON.stringify({
+		  loginName,
+		  password
+		})
+	  });
+
+	  const data = await res.json();
+
+	  
+		// ✅ STORE TOKEN
+		localStorage.setItem("token", data.token);
+
+
+	  console.log("LOGIN RESPONSE:", data); //✅ DEBUG
+
+	  if (data.success && data.user) {
+
+		// ✅ CLEAR OLD DATA
+		//localStorage.clear();
+
+		// ✅ STORE USER (THIS IS THE FIX)
+		localStorage.setItem("user", JSON.stringify(data.user));
+
+		console.log("Saved User:", localStorage.getItem("user")); //✅ DEBUG
+
+		// ✅ REDIRECT
+		window.location.href = "/dashboard";
+
+	  } else {
+		alert("❌ " + data.error);
+	  }
+	}
+
+
+
+
+  return (
+    <div style={{ padding: 20 }}>
+      <h2>Login</h2>
+
+      <input
+        placeholder="LoginName"
+        onChange={(e) => setloginName(e.target.value)}
+      />
+      <br /><br />
+
+      <input
+        type="password"
+        placeholder="Password"
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      <br /><br />
+
+      <button onClick={handleLogin}>Login</button>
+    </div>
+  );
+}

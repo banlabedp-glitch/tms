@@ -1,0 +1,37 @@
+import { db } from "@/lib/db";
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const userId = searchParams.get("userId");
+
+  // ✅ TOTAL TASKS
+  const [totalRows]: any = await db.query(
+    "SELECT COUNT(*) as count FROM task"
+  );
+
+  // ✅ MY TASKS
+  const [myRows]: any = await db.query(
+    "SELECT COUNT(*) as count FROM task WHERE InitiatorUserId = ?",
+    [userId]
+  );
+
+  // ✅ ASSIGNED
+  const [assignedRows]: any = await db.query(
+    "SELECT COUNT(*) as count FROM task WHERE AssigneeUserId = ?",
+    [userId]
+  );
+
+  // ✅ OVERDUE
+  const [overdueRows]: any = await db.query(
+    `SELECT COUNT(*) as count FROM task
+     WHERE DueDate < CURDATE()
+     AND Status != 'Completed'`
+  );
+
+  return Response.json({
+    total: totalRows[0].count,
+    my: myRows[0].count,
+    assigned: assignedRows[0].count,
+    overdue: overdueRows[0].count
+  });
+}

@@ -1,0 +1,69 @@
+import { db } from "@/lib/db";
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+
+    // ✅ FIXED PARAMS
+    const type = searchParams.get("type");       // filter type
+    const userId = searchParams.get("userId");   // actual user id
+
+    console.log("✅ TYPE:", type);
+    console.log("✅ USER ID:", userId);
+
+    let whereClause = "";
+    let values: any[] = [];
+
+    // ✅ ASSIGN TO ME (tasks where I am assignee)
+    if (type === "my") {
+      whereClause = "WHERE t.AssigneeUserId = ?";
+      values = [userId];
+
+    // ✅ ASSIGN BY ME (tasks where I created)
+    } else if (type === "assigned") {
+      whereClause = "WHERE t.InitiatorUserId = ?";
+      values = [userId];
+
+    // ✅ OVERDUE
+    } else if (type === "overdue") {
+      whereClause = `
+        WHERE t.DueDate < NOW()
+        AND t.Status != 'Completed'
+        AND (t.AssigneeUserId = ? OR t.InitiatorUserId = ?)
+      `;
+      values = [userId, userId];
+
+    // ✅ ALL
+    } else {
+      whereClause = `
+        WHERE t.AssigneeUserId = ? OR t.InitiatorUserId = ?
+      `;
+      values = [userId, userId];
+    }
+
+    // ✅ FULL QUERY WITH JOIN + SORT
+    const query = `
+      SELECT
+        t.*,
+        u.UserName AS AssigneeName
+      FROM task t
+      LEFT JOIN users u ON t.AssigneeUserId = u.UserId
+      ${whereClause}
+      ORDER BY t.CreatedDate DESC
+    `;
+
+    const [rows] = await db.query<any[]>(query, values);
+
+    console.log("✅ ROW COUNT:", rows.length);
+
+    return Response.json(rows);
+
+  } catch (err) {
+    console.error("❌ TASK LIST ERROR:", err);
+
+    return Response.json(
+      { error: "Failed to fetch tasks" },
+      { status: 500 }
+    );
+  }
+}

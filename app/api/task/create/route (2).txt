@@ -1,0 +1,163 @@
+import { db } from "@/lib/db";
+import { NextRequest } from "next/server";
+import fs from "fs";
+import path from "path";
+
+export async function POST(req: NextRequest) {
+  const conn = await db.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    /* ✅ STEP 1 — GET FORM DATA */
+    const formData = await req.formData();
+    const initiatorId = formData.get("initiatorId");
+    const subject = formData.get("subject");
+    const description = formData.get("description");
+    const dueDate = formData.get("dueDate");
+    const priority = formData.get("priority");
+    const assignees = JSON.parse(formData.get("assignees") as string);
+    const isGroupTask = formData.get("isGroupTask");
+
+    // ✅ FILE (single file version)
+    const file = formData.get("file") as File;
+
+    /* ✅ STEP 2 — HANDLE FILE UPLOAD */
+    let storedFileName: string | null = null;
+
+    if (file && file.name) {
+      const bytes = await file.arrayBuffer();
+      const buffer = Buffer.from(bytes);
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+      const taskId = String(5); // ✅ replace with actual taskId
+      const fileName = `${Date.now()}_${file.name}`;
+      const uploadDir = path.join
+      (process.cwd(),
+        "/uploads",
+        `${year}`,
+        `${month}`,
+        `${taskId}`
+      );
+
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
+
+      const filePath = path.join(uploadDir, fileName);
+
+      fs.writeFileSync(filePath, buffer);
+
+      storedFileName = fileName;
+    }
+
+    /* ✅ STEP 3 — GENERATE TASK CODE */
+    const now = new Date();
+    const year = now.getFullYear();
+    const shortYear = String(year).slice(-2);
+    const month = now.getMonth() + 1;
+
+    const todayDate = now.toISOString().slice(0, 10);
+    const todayTime = now.toTimeString().slice(0, 8);
+
+    const monthCodes = "ABCDEFGHIJKL";
+    const monthCode = monthCodes[month - 1];
+
+    const sequenceMonth = year * 100 + month;
+    
+    // ✅ ✅ GENERATE BATCH ID (ONCE)
+    const taskBatchId = Date.now();
+    let taskCode = "";
+    
+    // ✅ ✅ LOOP THROUGH ASSIGNEES
+    for (const userId of assignees) {
+    // ✅ STEP A — GET NEXT SEQUENCE
+    const resultArr = await conn.query(
+      `SELECT MAX(TaskSequenceNo) AS maxSeq
+       FROM task
+       WHERE TaskSequenceMonth = ?
+       FOR UPDATE`,
+      [sequenceMonth]
+    );
+
+    const rows: any = resultArr[0];
+
+    let nextSeq = 1;
+    if (rows.length > 0 && rows[0].maxSeq !== null) {
+      nextSeq = rows[0].maxSeq + 1;
+    }
+
+    const padded = String(nextSeq).padStart(4, "0");
+    const taskCode = `${shortYear}${monthCode}${padded}`;
+
+
+
+    /* ✅ STEP 4 — ASSIGNEE */
+    const assigneeUserId = assignees && assignees.length > 0 ? assignees[0] : null;
+
+    /* ✅ STEP 5 — INSERT TASK */
+    const insertArr = await conn.query(
+      `INSERT INTO task 
+      (TaskCode, TaskSequenceMonth, TaskSequenceNo, TaskBatchId,
+       InitiatorUserId, AssigneeUserId,
+       Subject, Description,
+       DueDate, Priority, IsGroupTask, CreatedDate, CreatedTime)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        taskCode,
+        sequenceMonth,
+        nextSeq,
+        taskBatchId,
+        initiatorId,
+        assigneeUserId,
+        subject,
+        description,
+        dueDate,
+        priority,
+        isGroupTask,
+        todayDate,
+        todayTime,
+      ]
+    );
+
+    const insertResult: any = insertArr[0];
+    const taskId = insertResult.insertId;
+
+    /* ✅ STEP 6 — INSERT ATTACHMENT (AFTER TASK ✅) */
+    if (storedFileName && file) {
+      await conn.query(
+        `INSERT INTO taskattachments
+        (TaskId, OriginalFileName, StoredFileName, StoragePath, UploadedByUserId, UploadedDate, UploadedTime)
+        VALUES (?, ?, ?, ?, ?, CURDATE(), CURTIME())`,
+        [
+          taskId,
+          file.name,
+          storedFileName,
+          `/uploads/${storedFileName}`,
+          initiatorId,
+        ]
+      );
+    }
+  }
+
+    await conn.commit();
+
+    return Response.json({
+      success: true,
+      taskCode,
+      taskBatchId
+    });
+
+  } catch (err) {
+    await conn.rollback();
+    console.error("TASK CREATE ERROR:", err);
+
+    return Response.json(
+      { success: false, error: "Task creation failed" },
+      { status: 500 }
+    );
+  } finally {
+    conn.release();
+  }
+}

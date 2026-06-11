@@ -1,0 +1,231 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import{usePathname} from "next/navigation";
+import ReassignModal from "../components/ReassignModal";
+export default function ProtectedLayout({ children }: any) {
+
+  const [user, setUser] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [isReassignOpen, setIsReassignOpen] = useState(false);
+  const [taskId, setTaskId] = useState<number | null>(null);
+  
+  const pathname = usePathname();
+  useEffect(() => {
+    const parts = pathname.split("/");
+    const id = parts[parts.length - 1];
+    if (!isNaN(Number(id))) {
+      setTaskId(Number(id));
+    } else {
+      setTaskId(null);
+    }
+  }, [pathname]);
+const isTaskPage = pathname.includes("/tasks/");
+
+  useEffect(() => {
+    try {
+      const storedUser = localStorage.getItem("user");
+
+      console.log("CHECK USER:", storedUser);
+
+      // ✅ If no user → redirect
+      if (!storedUser || storedUser === "undefined") {
+        localStorage.removeItem("user");
+        window.location.replace("/login");
+        return;
+      }
+
+      // ✅ Parse safely
+      const parsedUser = JSON.parse(storedUser);
+      setUser(parsedUser);
+
+    } catch (err) {
+      console.error("Invalid user data:", err);
+      localStorage.removeItem("user");
+      window.location.replace("/login");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // ✅ LOGOUT FUNCTION
+  function logout() {
+    localStorage.removeItem("user");
+    window.location.replace("/login");
+  }
+
+  // ✅ WAIT UNTIL CHECK COMPLETE
+  if (loading) {
+    return (
+      <div style={{ padding: 20, color: "white" }}>
+        Loading...
+      </div>
+    );
+  }
+
+  
+{taskId && (
+  <ReassignModal
+    isOpen={isReassignOpen}
+    onClose={() => setIsReassignOpen(false)}
+    taskId={taskId}
+    onSuccess={() => window.location.reload()}
+  />
+)}
+
+
+
+  // ✅ PROTECT PAGE
+  if (!user) return null;
+
+  return (
+    <div className="app">
+
+      {/* ✅ NAVBAR */}
+      
+<div className="navbar">
+
+      {/* LEFT */}
+      <div className="navLeft">
+        <span className="logo">🚀 TaskApp</span>
+
+        <Link href="/dashboard">🏠 Dashboard</Link>
+        <Link href="/tasks">📋 Tasks</Link>
+        <Link href="/users">👤 Users</Link>
+      </div>
+
+      {/* RIGHT */}
+      <div className="navRight">
+
+        <Link href="/tasks/create" className="newTaskBtn">
+          + New Task
+        </Link>
+{isTaskPage && (
+  <button onClick={() => setIsReassignOpen(true)}>
+    🔁 Reassign
+  </button>
+)}
+  
+
+
+       <span className="userName">
+          👤 {user.userName}
+        </span>
+
+        <button className="logoutBtn" onClick={logout}>
+          🚪 Logout
+        </button>
+
+      </div>
+
+    </div>
+
+    
+   {/* ✅ CONTENT */}
+      <div className="content">
+        {children}
+      </div>
+
+      {/* ✅ STYLES */}
+      <style jsx>{`
+        .app {
+          min-height: 100vh;
+          background: linear-gradient(135deg, #0f2027, #2c5364);
+          color: white;
+        }
+
+        .navbar {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 12px 20px;
+          background: linear-gradient(90deg, #0f2027, #203a43);
+          color: white;
+          backdrop-filter: blur(10px);
+        }
+
+          .navLeft {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+          }
+          
+          .navLeft a {
+            color: white;
+            text-decoration: none;
+          }
+        .logo {
+          font-weight: bold;
+          fong-size: 18px;
+        }
+
+        
+        /* RIGHT SIDE */
+        .navRight {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+          
+          /* ✅ NEW TASK BUTTON */
+          .newTaskBtn {
+            background: #28a745;
+            color: white;
+            padding: 6px 12px;
+            border-radius: 6px;
+            text-decoration: none;
+          }
+
+          .newTaskBtn:hover {
+            background: #218838;
+          }
+
+        .menu a {
+          margin-right: 15px;
+          color: white;
+          text-decoration: none;
+          font-weight: 500;
+        }
+
+        .menu a:hover {
+          text-decoration: underline;
+        }
+
+        .right {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        
+/* LOGOUT */
+.logoutBtn {
+  background: #dc3545;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+        button {
+          padding: 6px 12px;
+          border: none;
+          border-radius: 6px;
+          background: #e63946;
+          color: white;
+          cursor: pointer;
+        }
+
+        button:hover {
+          background: #c62828;
+        }
+
+        .content {
+          padding: 20px;
+        }
+      `}</style>
+    </div>
+  );
+}

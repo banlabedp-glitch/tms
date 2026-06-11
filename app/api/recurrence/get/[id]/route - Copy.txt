@@ -1,0 +1,15 @@
+import { db } from "@/lib/db";
+
+export async function GET(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  const id = params.id;
+
+  const [rows]: any = await db.query(
+    `SELECT * FROM TaskRecurrence WHERE RecurrenceId = ?`,
+    [id]
+  );
+
+  return Response.json(rows[0] || null);
+}

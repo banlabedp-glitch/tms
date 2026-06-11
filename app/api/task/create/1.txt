@@ -1,0 +1,108 @@
+import { db } from "@/lib/db";
+import { NextRequest } from "next/server";
+
+export async function POST(req: NextRequest) {
+  const conn = await db.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    const {
+      initiatorId,
+      subject,
+      description,
+      dueDate,
+      priority,
+      assignees,
+      isGroupTask
+    } = await req.json();
+
+    // ✅ STEP 1 — SYSTEM DATE
+    const now = new Date();
+
+    const year = now.getFullYear();  // 2026
+    const shortYear = String(year).slice(-2);  // 26
+    const month = now.getMonth() + 1; // 1–12
+
+    // ✅ STEP 2 — MONTH CODE (A–L)
+    const monthCodes = "ABCDEFGHIJKL";
+    const monthCode = monthCodes[month - 1];
+
+    // ✅ STEP 3 — YYYYMM
+    const sequenceMonth = year * 100 + month;
+
+    // ✅ STEP 4 — SAFE LOCK + GET LAST SEQUENCE
+    const resultArr = await conn.query(
+      `SELECT MAX(TaskSequenceNo) AS maxSeq
+       FROM task
+       WHERE TaskSequenceMonth = ?
+       FOR UPDATE`,
+      [sequenceMonth]
+    );
+
+    const rows: any = resultArr[0];
+
+    let nextSeq = 1;
+
+    if (rows.length > 0 && rows[0].maxSeq !== null) {
+      nextSeq = rows[0].maxSeq + 1;
+    }
+
+    // ✅ STEP 5 — FORMAT TASK CODE
+    const padded = String(nextSeq).padStart(4, "0");
+    const taskCode = `${shortYear}${monthCode}${padded}`;
+
+    // ✅ STEP 6 — INSERT TASK
+    const insertArr = await conn.query(
+      `INSERT INTO task
+      (TaskCode, TaskSequenceMonth, TaskSequenceNo,
+       InitiatorUserId, Subject, Description,
+       DueDate, Priority, IsGroupTask)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        taskCode,
+        sequenceMonth,
+        nextSeq,
+        initiatorId,
+        subject,
+        description,
+        dueDate,
+        priority,
+        isGroupTask
+      ]
+    );
+
+    const insertResult: any = insertArr[0];
+    const taskId = insertResult.insertId;
+
+    // ✅ STEP 7 — ASSIGN USERS (if using separate table)
+    if (assignees && assignees.length > 0) {
+      for (const userId of assignees) {
+        await conn.query(
+          `INSERT INTO taskassignees (TaskId, UserId)
+           VALUES (?, ?)`,
+          [taskId, userId]
+        );
+      }
+    }
+
+    await conn.commit();
+
+    return Response.json({
+      success: true,
+      taskCode
+    });
+
+  } catch (err) {
+    await conn.rollback();
+    console.error("TASK CREATE ERROR:", err);
+
+    return Response.json(
+      { success: false, error: "Task creation failed" },
+      { status: 500 }
+    );
+
+  } finally {
+    conn.release();
+  }
+}

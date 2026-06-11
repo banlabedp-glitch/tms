@@ -1,0 +1,62 @@
+import { db } from "@/lib/db";
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const taskId = searchParams.get("taskId");
+
+    // ✅ TASK
+    const [taskRows]: any = await db.query(
+      "SELECT * FROM task WHERE TaskId = ?",
+      [taskId]
+    );
+
+    // ✅ TIMELINE
+    const [timelineRows]: any = await db.query(
+      `SELECT * FROM taskactions
+       WHERE TaskId = ?
+       ORDER BY ActionDate, ActionTime`,
+      [taskId]
+    );
+
+    // ✅ TODOS
+    const [todoRows]: any = await db.query(
+      "SELECT * FROM tasktodo WHERE TaskId = ?",
+      [taskId]
+    );
+
+    // ✅ SINGLE TASK ASSIGNEE
+    const [assigneeRows]: any = await db.query(
+      `SELECT u.UserName
+       FROM users u
+       INNER JOIN task t ON u.UserId = t.AssigneeUserId
+       WHERE t.TaskId = ?`,
+      [taskId]
+    );
+
+    // ✅ GROUP TASK USERS
+    const [groupRows]: any = await db.query(
+      `SELECT u.UserName
+       FROM grouptaskmembers g
+       INNER JOIN users u ON g.UserId = u.UserId
+       WHERE g.TaskId = ?`,
+      [taskId]
+    );
+
+    return Response.json({
+      task: taskRows[0] || null,
+      timeline: timelineRows || [],
+      todos: todoRows || [],
+      assignees: assigneeRows || [],
+      groupUsers: groupRows || []
+    });
+
+  } catch (err) {
+    console.error("DETAIL API ERROR:", err);
+
+    return Response.json(
+      { error: "Internal Server Error" },
+      { status: 500 }
+    );
+  }
+}

@@ -1,0 +1,91 @@
+import { db } from "@/lib/db";
+import { logAction } from "@/lib/logger";
+import { NextRequest, NextResponse } from "next/server";
+
+export async function POST(req: NextRequest) {
+  const body = await req.json();
+
+  const {
+    initiatorId,
+    subject,
+    description,
+    assignees,
+    dueDate,
+    priority,
+    isGroupTask
+  } = body;
+
+  const conn = await db.getConnection();
+  await conn.beginTransaction();
+
+  try {
+    // Lock sequence row
+    const [rows]: any = await conn.query(
+      "SELECT * FROM TaskSequenceControl WHERE SequenceMonth = DATE_FORMAT(NOW(), '%Y%m') FOR UPDATE"
+    );
+
+    let seqNo = 1;
+
+    if (rows.length === 0) {
+      await conn.query(
+        "INSERT INTO TaskSequenceControl VALUES (DATE_FORMAT(NOW(), '%Y%m'), 1)"
+      );
+    } else {
+      seqNo = rows[0].LastSequenceNo + 1;
+
+      await conn.query(
+        "UPDATE TaskSequenceControl SET LastSequenceNo = ? WHERE SequenceMonth = DATE_FORMAT(NOW(), '%Y%m')",
+        [seqNo]
+      );
+    }
+
+    let taskIds: number[] = [];
+
+    if (isGroupTask === "Y") {
+      const [result]: any = await conn.query(
+        `INSERT INTO Task 
+        (TaskSequenceMonth, TaskSequenceNo, InitiatorUserId, Subject, Description, DueDate, Priority, IsGroupTask, CreatedDate, CreatedTime)
+        VALUES (DATE_FORMAT(NOW(), '%Y%m'), ?, ?, ?, ?, ?, ?, 'Y', CURDATE(), CURTIME())`,
+        [seqNo, initiatorId, subject, description, dueDate, priority]
+      );
+
+      const taskId = result.insertId;
+      taskIds.push(taskId);
+
+      for (const userId of assignees) {
+        await conn.query(
+          `INSERT INTO GroupTaskMembers (TaskId, UserId) VALUES (?, ?)`,
+          [taskId, userId]
+        );
+      }
+    } else {
+      for (const userId of assignees) {
+        const [result]: any = await conn.query(
+          `INSERT INTO Task 
+          (TaskSequenceMonth, TaskSequenceNo, InitiatorUserId, AssigneeUserId, Subject, Description, DueDate, Priority, CreatedDate, CreatedTime)
+          VALUES (DATE_FORMAT(NOW(), '%Y%m'), ?, ?, ?, ?, ?, ?, ?, CURDATE(), CURTIME())`,
+          [seqNo, initiatorId, userId, subject, description, dueDate, priority]
+        );
+
+        taskIds.push(result.insertId);
+      }
+    }
+
+    await conn.commit();
+
+    for (const id of taskIds) {
+      await logAction({
+        taskId: id,
+        actionType: "TASK_CREATED",
+        userId: initiatorId,
+        text: "Task created"
+      });
+    }
+
+    return NextResponse.json({ success: true, taskIds });
+
+  } catch (err) {
+    await conn.rollback();
+    return NextResponse.json({ success: false, error: err });
+  }
+}

@@ -1,0 +1,166 @@
+import { db } from "@/lib/db";
+import { logAction } from "@/lib/logger";
+import { verifyToken } from "@/lib/auth";
+import { NextRequest } from "next/server";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { toLowerCase } from "zod/v4/mini";
+
+export async function POST(req: NextRequest) {
+  try {
+    // ✅ 1. AUTH VALIDATION
+    const token = req.headers.get("authorization")?.replace("Bearer ", "");
+    const user = token ? verifyToken(token) : null;
+
+    if (!user) {
+      return Response.json({ error: "Unauthorized - api/attachment/upload" }, { status: 401 });
+    }
+
+    // ✅ 2. FORM DATA
+    const formData = await req.formData();
+    const file = formData.get("file") as File;
+    const taskId = Number(formData.get("taskId"));
+
+    
+
+    if (!file || !taskId) {
+      return Response.json({ error: "No file Provided" }, { status: 400 });
+    }
+    
+
+    // ✅ 3. FILE TYPE VALIDATION (WHITELIST)
+    const allowedTypes = [
+     
+    // ✅ Images
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/webp",
+
+      // ✅ PDF
+      "application/pdf",
+
+      // ✅ Word Documents
+      "application/msword", // .doc
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // .docx
+
+      // ✅ Excel / Spreadsheets
+      "application/vnd.ms-excel", // .xls
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // .xlsx
+
+      // ✅ Text files
+      "text/plain"
+    ];
+
+    const allowedExtensions = [
+      ".png", ".jpg", ".jpeg", ".webp",
+      ".pdf",
+      ".doc", ".docx",
+      ".xls", ".xlsx",
+      ".txt"
+    ];
+    const fileExt = file.name
+    .split(".")
+    .pop()
+    ?.trim()
+    .toLowerCase();
+    
+    // ✅ Extension validation
+
+    
+if (!fileExt || !allowedExtensions.includes(`.${fileExt}`)) {
+  return Response.json({ error: "Invalid file extension" }, { status: 400 });
+}
+
+
+    console.log("fileExtension:", fileExt);  // ✅ DEBUG
+    console.log("Allowed:", allowedExtensions);  // ✅ DEBUG
+
+    // ✅ MIME validation
+
+    //if (!allowedTypes.includes(file.type)) {
+//      return Response.json({ error: "Invalid file type allowed only text files, documents, spreadsheets, and pdf" }, { status: 400 });
+    //}
+
+    // ✅ 4. FILE SIZE VALIDATION (MAX 5MB)
+    const MAX_SIZE = 5 * 1024 * 1024;
+
+    if (file.size > MAX_SIZE) {
+      return Response.json({ error: "File too large" }, { status: 400 });
+    }
+
+    // ✅ 5. CLEAN FILENAME (REMOVE SPECIAL CHARS)
+    const originalFileName = file.name;
+    const cleanName = originalFileName
+      .replace(/[^a-zA-Z0-9.]/g, "_")
+      .toLowerCase();
+
+    // ✅ 6. GENERATE UNIQUE FILE NAME
+    const uniqueId = crypto.randomUUID();
+    const storedFileName = `${taskId}_${uniqueId}_${cleanName}`;
+
+    // ✅ 7. SECURE STORAGE PATH
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    console.log("taskId:", taskId);
+    
+    const uploadDir = path.join(
+      process.cwd(),
+      "uploads",
+      `${year}`,
+      `${month}`,
+      `${taskId}`
+    );
+    console.log("Upload directory:", uploadDir);  // ✅ DEBUG
+    // Create directory safely
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+
+    // ✅ 8. SAVE FILE
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const filePath = path.join(uploadDir, storedFileName);
+    const relativePath  = `${year}/${month}/${taskId}/${storedFileName}`;
+    const fullPath = path.join(uploadDir, storedFileName);
+    fs.writeFileSync(fullPath, buffer);
+        console.log("Saving file to:", fullPath);  // ✅ DEBUG
+    
+
+
+    // ✅ 9. SAVE IN DATABASE
+    await db.execute(
+      `INSERT INTO TaskAttachments
+       (TaskId,
+       OriginalFileName,
+       StoredFileName,
+       StoragePath,
+       UploadedByUserId,
+       UploadedDate,
+       UploadedTime)
+       VALUES (?, ?, ?, ?, ?, CURDATE(), CURTIME())`,
+      [
+        taskId,
+        originalFileName,
+        storedFileName,
+        relativePath , // Store relative path in DB
+        user.userId
+      ]
+    );
+
+    // ✅ 10. LOG ACTION (VERY IMPORTANT)
+    await logAction({
+      taskId,
+      actionType: "FILE_UPLOADED",
+      userId: user.userId,
+      text: `File uploaded: ${originalFileName}`
+    });
+
+    return Response.json({ success: true });
+
+  } catch (err) {
+    console.error(err);
+    return Response.json({ error: "Upload failed" }, { status: 500 });
+  }
+}

@@ -1,0 +1,110 @@
+import { db } from "@/lib/db";
+import { logAction } from "@/lib/logger";
+import { verifyToken } from "@/lib/auth";
+import { NextRequest } from "next/server";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+
+export async function POST(req: NextRequest) {
+  try {
+    // ✅ 1. AUTH VALIDATION
+    const token = req.headers.get("authorization")?.replace("Bearer ", "");
+    const user = token ? verifyToken(token) : null;
+
+    if (!user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // ✅ 2. FORM DATA
+    const formData = await req.formData();
+    const file = formData.get("file") as File;
+    const taskId = formData.get("taskId");
+
+    if (!file || !taskId) {
+      return Response.json({ error: "No file Provided" }, { status: 400 });
+    }
+
+    // ✅ 3. FILE TYPE VALIDATION (WHITELIST)
+    const allowedTypes = [
+      "image/png",
+      "image/jpeg",
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      return Response.json({ error: "Invalid file type" }, { status: 400 });
+    }
+
+    // ✅ 4. FILE SIZE VALIDATION (MAX 5MB)
+    const MAX_SIZE = 5 * 1024 * 1024;
+
+    if (file.size > MAX_SIZE) {
+      return Response.json({ error: "File too large" }, { status: 400 });
+    }
+
+    // ✅ 5. CLEAN FILENAME (REMOVE SPECIAL CHARS)
+    const originalFileName = file.name;
+    const cleanName = originalFileName
+      .replace(/[^a-zA-Z0-9.]/g, "_")
+      .toLowerCase();
+
+    // ✅ 6. GENERATE UNIQUE FILE NAME
+    const uniqueId = crypto.randomUUID();
+    const storedFileName = `${taskId}_${uniqueId}_${cleanName}`;
+
+    // ✅ 7. SECURE STORAGE PATH
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+
+    const uploadDir = path.join(
+      process.cwd(),
+      "uploads",
+      `${year}`,
+      `${month}`,
+      `${taskId}`
+    );
+
+    // Create directory safely
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+
+    // ✅ 8. SAVE FILE
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const filePath = path.join(uploadDir, storedFileName);
+
+    fs.writeFileSync(filePath, buffer);
+
+    // ✅ 9. SAVE IN DATABASE
+    await db.execute(
+      `INSERT INTO TaskAttachments
+       (TaskId, OriginalFileName, StoredFileName, StoragePath, UploadedByUserId, UploadedDate, UploadedTime)
+       VALUES (?, ?, ?, ?, ?, CURDATE(), CURTIME())`,
+      [
+        taskId,
+        originalFileName,
+        storedFileName,
+        filePath,
+        user.userId
+      ]
+    );
+
+    // ✅ 10. LOG ACTION (VERY IMPORTANT)
+    await logAction({
+      taskId,
+      actionType: "FILE_UPLOADED",
+      userId: user.userId,
+      text: `File uploaded: ${originalFileName}`
+    });
+
+    return Response.json({ success: true });
+
+  } catch (err) {
+    console.error(err);
+    return Response.json({ error: "Upload failed" }, { status: 500 });
+  }
+}

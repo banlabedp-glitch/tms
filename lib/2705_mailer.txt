@@ -1,0 +1,34 @@
+import nodemailer from "nodemailer";
+
+export async function sendEmail(
+  to: string,
+  subject: string,
+  html: string
+) {
+  try {
+    const transporter = nodemailer.createTransport({
+      host: "smtp.office365.com",
+      port: 587,
+      secure: false, // ⚠️ must be false for Office 365
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
+      },
+    });
+
+    const info = await transporter.sendMail({
+      //from: `"Task System" <${process.env.EMAIL_USER}>`,
+      from: process.env.EMAIL_USER,
+      to,
+      subject,
+      html,
+    });
+
+    console.log("✅ Email sent:", info.messageId);
+
+    return true;
+  } catch (error) {
+    console.error("❌ Email error:", error);
+    return false;
+  }
+}
